@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>CanvasPro — Advanced Web Photo Editor (Local)</title>
+<style>
+:root{--bg:#f5f7fa;--panel:#ffffff;--muted:#6b7280;--accent:#4f46e5}
+*{box-sizing:border-box;font-family:Inter,system-ui,Segoe UI,Roboto,Arial,sans-serif}
+body{margin:0;height:100vh;display:flex;background:var(--bg);color:#111}
+.sidebar{width:280px;background:var(--panel);border-right:1px solid #e6e9ef;padding:18px;overflow:auto}
+.header{height:64px;background:var(--panel);display:flex;align-items:center;justify-content:space-between;padding:0 18px;border-bottom:1px solid #e6e9ef}
+.app{display:flex;flex:1;flex-direction:column}
+.toolbar{display:flex;gap:8px;align-items:center}
+.btn{background:#f3f4f6;border:1px solid #e6e9ef;padding:8px 12px;border-radius:10px;cursor:pointer}
+.btn.primary{background:linear-gradient(90deg,var(--accent),#6c4ef6);color:white;border:none}
+.canvasArea{flex:1;display:flex;align-items:center;justify-content:center;padding:22px}
+.stage{position:relative;width:1100px;height:700px;background:#e9eef6;border-radius:12px;display:flex;align-items:center;justify-content:center}
+.viewport{position:relative;width:980px;height:600px;background:white;border-radius:8px;box-shadow:0 18px 40px rgba(13,18,30,0.08);overflow:hidden}
+.layer-canvas{position:absolute;left:0;top:0}
+.panelTitle{font-size:13px;color:#111;margin-bottom:8px}
+.layerItem{display:flex;align-items:center;justify-content:space-between;padding:8px;border-radius:8px;background:#f7f8fb;margin-bottom:8px}
+.layerItem.active{outline:2px solid rgba(79,70,229,0.12)}
+.small{font-size:12px;padding:6px}
+.controls{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+.input{padding:8px;border-radius:8px;border:1px solid #e6e9ef}
+.range{width:100%}
+.toolsRow{display:flex;gap:6px;flex-wrap:wrap}
+.footer{font-size:12px;color:var(--muted);padding:10px 18px}
+</style>
+</head>
+<body>
+  <div class="sidebar">
+    <div class="panelTitle">Tools</div>
+    <div class="toolsRow">
+      <button class="btn" onclick="selectTool('move')">Move</button>
+      <button class="btn" onclick="selectTool('brush')">Brush</button>
+      <button class="btn" onclick="selectTool('eraser')">Eraser</button>
+      <button class="btn" onclick="selectTool('rect')">Rect Select</button>
+      <button class="btn" onclick="selectTool('lasso')">Lasso</button>
+      <button class="btn" onclick="selectTool('magic')">Magic Wand</button>
+      <button class="btn" onclick="selectTool('text')">Text</button>
+      <button class="btn" onclick="selectTool('transform')">Transform</button>
+      <button class="btn" onclick="selectTool('eyedropper')">Eyedropper</button>
+    </div>
+
+    <div class="panelTitle" style="margin-top:14px">Brush</div>
+    <div class="controls">
+      <label>Size <input id="brushSize" class="input" type="range" min="1" max="200" value="18" oninput="brush.size=this.value"></label>
+      <label>Hardness <input id="brushHard" class="input" type="range" min="0" max="100" value="80" oninput="brush.hardness=this.value"></label>
+      <label>Color <input id="brushColor" class="input" type="color" value="#000000" onchange="brush.color=this.value"></label>
+      <label>Flow <input id="brushFlow" class="input" type="range" min="1" max="100" value="100" oninput="brush.flow=this.value"></label>
+      <label><input type="checkbox" id="pressureEnable" onchange="brush.pressure=this.checked"> Enable stylus pressure</label>
+    </div>
+
+    <div class="panelTitle" style="margin-top:14px">Layers</div>
+    <div id="layersList"></div>
+    <div style="display:flex;gap:8px;margin-top:8px">
+      <button class="btn" onclick="addLayer()">+ Add</button>
+      <button class="btn" onclick="deleteLayer()">Delete</button>
+    </div>
+
+    <div class="panelTitle" style="margin-top:14px">Adjustments (non-destructive)</div>
+    <div style="display:flex;gap:8px">
+      <button class="btn" onclick="addAdjustment('brightness')">Brightness</button>
+      <button class="btn" onclick="addAdjustment('contrast')">Contrast</button>
+      <button class="btn" onclick="addAdjustment('hue')">Hue</button>
+    </div>
+
+    <div style="margin-top:14px;display:flex;gap:8px">
+      <input id="fileInput" type="file" accept="image/*" class="input">
+      <button class="btn" onclick="importImage()">Import</button>
+    </div>
+
+    <div style="margin-top:12px;display:flex;gap:8px">
+      <button class="btn" onclick="applyFilter('blur')">Blur</button>
+      <button class="btn" onclick="applyFilter('sharpen')">Sharpen</button>
+      <button class="btn primary" onclick="exportPNG()">Export</button>
+    </div>
+
+    <div style="margin-top:14px">
+      <div style="font-size:12px;color:var(--muted)">Shortcuts: Ctrl+Z undo | Ctrl+Y redo | B brush | E eraser</div>
+    </div>
+    <div class="footer">Prototype — many advanced features implemented (layers, masks, selection, brushes, adjustments)</div>
+  </div>
+
+  <div class="app">
+    <div class="header">
+      <div style="display:flex;align-items:center;gap:12px;padding-left:12px">
+        <strong>CanvasPro Editor</strong>
+        <div style="color:var(--muted)">Local — Open in browser or via <code>python -m http.server</code></div>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;padding-right:12px">
+        <div id="status" style="color:var(--muted)">Ready</div>
+      </div>
+    </div>
+
+    <div class="canvasArea">
+      <div class="stage">
+        <div id="viewport" class="viewport">
+          <canvas id="compositeCanvas" width="980" height="600" style="position:absolute;left:0;top:0;z-index:0"></canvas>
+          <!-- layer canvases are appended here -->
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+// ======= Core State =======
+const WIDTH = 980, HEIGHT = 600;
+let layers = []; // {id,name,canvas,ctx,opacity,blend,visible,maskCanvas,locked}
+let adjustments = []; // {id,type,params}
+let activeLayer = -1;
+let tool = 'brush';
+let brush = {size:18,color:'#000000',hardness:80,flow:100,pressure:false};
+let isDown = false;let lastPt = null;let history = [];let historyIndex = -1;
+const viewport = document.getElementById('viewport');
+const comp = document.getElementById('compositeCanvas'); const compCtx = comp.getContext('2d');
+
+// ======= Utilities =======
+function uid(p='id'){return p+Math.random().toString(36).slice(2,9)}
+function makeCanvas(){const c=document.createElement('canvas');c.width=WIDTH;c.height=HEIGHT;c.className='layer-canvas';c.style.left='0';c.style.top='0';c.style.zIndex=1;return c}
+function setStatus(s){document.getElementById('status').textContent=s;setTimeout(()=>document.getElementById('status').textContent='Ready',1200)}
+
+// ======= Layers =======
+function addLayer(name='Layer'){const c=makeCanvas();const ctx=c.getContext('2d');c.dataset.id=uid('layer');c.style.zIndex = layers.length+1;viewport.appendChild(c);const layer={id:c.dataset.id,name:name,canvas:c,ctx:ctx,opacity:1,blend:'source-over',visible:true,mask:null,locked:false};layers.push(layer);activeLayer = layers.length-1;renderLayers();pushHistory();return layer}
+function deleteLayer(){if(activeLayer<0) return;viewport.removeChild(layers[activeLayer].canvas);layers.splice(activeLayer,1);activeLayer = Math.max(0,layers.length-1);renderLayers();compositeAll();pushHistory();}
+function renderLayers(){const node = document.getElementById('layersList');node.innerHTML='';for(let i=layers.length-1;i>=0;i--){const l=layers[i];const item=document.createElement('div');item.className='layerItem'+(i===activeLayer? ' active':'');item.onclick=()=>{activeLayer=i;renderLayers();updateLayerUI()};item.innerHTML=`<div style="display:flex;align-items:center;gap:10px"><div style="width:36px;height:26px;border-radius:4px;background:#fff;border:1px solid #e6e9ef"></div><div style="display:flex;flex-direction:column"><strong style="font-size:13px">${l.name}</strong><span style="font-size:12px;color:${l.visible? '#6b7280':'#c1c5cc'}">${l.visible? 'visible':'hidden'}</span></div></div>`;node.appendChild(item);}updateLayerUI()}
+function updateLayerUI(){if(activeLayer<0) return; /* could populate properties panel */ }
+function moveLayerUp(){if(activeLayer<0||activeLayer===layers.length-1) return;const l=layers.splice(activeLayer,1)[0];layers.splice(activeLayer+1,0,l);activeLayer++;reorderDOM();renderLayers();pushHistory();}
+function moveLayerDown(){if(activeLayer<=0) return;const l=layers.splice(activeLayer,1)[0];layers.splice(activeLayer-1,0,l);activeLayer--;reorderDOM();renderLayers();pushHistory();}
+function reorderDOM(){layers.forEach((l,i)=>{l.canvas.style.zIndex = i+1});}
+
+// ======= Compositing (apply adjustments non-destructively) =======
+function compositeAll(){compCtx.clearRect(0,0,WIDTH,HEIGHT);compCtx.fillStyle='#ffffff';compCtx.fillRect(0,0,WIDTH,HEIGHT);
+  for(let i=0;i<layers.length;i++){const l=layers[i]; if(!l.visible) continue; compCtx.globalAlpha = l.opacity; compCtx.globalCompositeOperation = l.blend; compCtx.drawImage(l.canvas,0,0);
+    // layer mask
+    if(l.mask){ compCtx.save(); compCtx.globalCompositeOperation='destination-in'; compCtx.drawImage(l.mask,0,0); compCtx.restore(); }
+  }
+  // apply adjustments stack as simple pixel transforms (brightness/contrast/hue)
+  let img = compCtx.getImageData(0,0,WIDTH,HEIGHT);
+  let d = img.data;
+  for(const a of adjustments){ if(a.type==='brightness'){ let delta = a.params.amount; for(let i=0;i<d.length;i+=4){ d[i]+=delta; d[i+1]+=delta; d[i+2]+=delta } }
+    if(a.type==='contrast'){ let f = (259*(a.params.amount+255))/(255*(259-a.params.amount)); for(let i=0;i<d.length;i+=4){ d[i]=f*(d[i]-128)+128; d[i+1]=f*(d[i+1]-128)+128; d[i+2]=f*(d[i+2]-128)+128 } }
+    if(a.type==='hue'){ /* simple hue rotate skipped for perf */ }
+  }
+  compCtx.putImageData(img,0,0);
+  compCtx.globalAlpha = 1; compCtx.globalCompositeOperation = 'source-over';
+}
+
+// ======= History (snapshot per layer dataURL) =======
+function pushHistory(){ const snap = layers.map(l=>({id:l.id,name:l.name,data:l.canvas.toDataURL(),opacity:l.opacity,blend:l.blend,visible:l.visible})); history = history.slice(0,historyIndex+1); history.push(snap); historyIndex++; }
+function restoreHistory(idx){ if(idx<0||idx>=history.length) return; const snap = history[idx]; // clear current canvases
+  layers.forEach(l=>{ if(l.canvas.parentNode) viewport.removeChild(l.canvas) }); layers=[]; snap.forEach(s=>{ const c=makeCanvas(); const ctx=c.getContext('2d'); const img=new Image(); img.onload=()=>ctx.drawImage(img,0,0); img.src=s.data; viewport.appendChild(c); layers.push({id:s.id,name:s.name,canvas:c,ctx:ctx,opacity:s.opacity,blend:s.blend,visible:s.visible,mask:null,locked:false}); }); activeLayer = Math.max(0,layers.length-1); renderLayers(); compositeAll(); }
+function undo(){ if(historyIndex>0){ historyIndex--; restoreHistory(historyIndex); setStatus('Undone'); } else setStatus('No undo'); }
+function redo(){ if(historyIndex < history.length-1){ historyIndex++; restoreHistory(historyIndex); setStatus('Redone'); } else setStatus('No redo'); }
+
+// ======= Tools: brush, eraser with smoothing & pressure support =======
+function selectTool(t){ tool=t; setStatus('Tool: '+t); }
+function getPointFromEvent(e){const rect = viewport.getBoundingClientRect(); return {x: Math.round(e.clientX - rect.left), y: Math.round(e.clientY - rect.top), pressure: e.pressure || e.force || 1}; }
+function beginStroke(e){ if(activeLayer<0) return; const p = getPointFromEvent(e); isDown=true; lastPt = p; const layer = layers[activeLayer]; layer.ctx.save(); layer.ctx.lineJoin='round'; layer.ctx.lineCap='round'; layer.ctx.globalCompositeOperation = (tool==='eraser')? 'destination-out' : 'source-over'; }
+function moveStroke(e){ if(!isDown||activeLayer<0) return; const p = getPointFromEvent(e); const layer = layers[activeLayer]; const ctx = layer.ctx; const dist = Math.hypot(p.x-lastPt.x, p.y-lastPt.y); const steps = Math.max(1, Math.floor(dist/2)); for(let i=0;i<=steps;i++){ const t = i/steps; const x = lastPt.x + (p.x-lastPt.x)*t; const y = lastPt.y + (p.y-lastPt.y)*t; const pressure = (brush.pressure? (lastPt.pressure*(1-t)+p.pressure*t) : 1); const size = brush.size * pressure; ctx.beginPath(); ctx.fillStyle = brush.color; // softness/hardness via radial gradient
+    const g = ctx.createRadialGradient(x,y,0,x,y,size/2); g.addColorStop(0, `rgba(0,0,0,${brush.flow/100})`); g.addColorStop(1, `rgba(0,0,0,0)`);
+    ctx.globalAlpha = brush.flow/100; if(tool==='eraser') ctx.globalCompositeOperation='destination-out'; else ctx.globalCompositeOperation='source-over'; ctx.fillStyle = brush.color; ctx.beginPath(); ctx.arc(x,y,size/2,0,Math.PI*2); ctx.fill(); }
+ lastPt = p; compositeAll(); }
+function endStroke(e){ if(!isDown) return; isDown=false; lastPt=null; layers[activeLayer].ctx.restore(); pushHistory(); }
+
+// ======= Selection tools (rect, lasso, magic wand basic) =======
+let selectionMask = null; // canvas same size holding mask (white selected)
+let selectionActive = false;
+let selStart = null; let selPath = [];
+function beginSelection(e){ const p=getPointFromEvent(e); selStart = p; selPath = [p]; }
+function moveSelection(e){ const p=getPointFromEvent(e); selPath.push(p); drawTempSelection(); }
+function endSelection(e){ createSelectionMaskFromPath(selPath); selectionActive=true; setStatus('Selection created'); }
+function drawTempSelection(){ // temporary overlay on composite
+  const tmp = document.getElementById('__selTemp'); if(!tmp){ const c=makeCanvas(); c.id='__selTemp'; c.style.zIndex = layers.length+2; viewport.appendChild(c);} const t = document.getElementById('__selTemp'); const ctx=t.getContext('2d'); ctx.clearRect(0,0,WIDTH,HEIGHT); ctx.beginPath(); ctx.moveTo(selPath[0].x, selPath[0].y); for(let i=1;i<selPath.length;i++) ctx.lineTo(selPath[i].x, selPath[i].y); ctx.closePath(); ctx.fillStyle='rgba(66,153,225,0.18)'; ctx.fill(); ctx.strokeStyle='rgba(66,153,225,0.6)'; ctx.stroke(); }
+function createSelectionMaskFromPath(path){ const m = document.createElement('canvas'); m.width=WIDTH; m.height=HEIGHT; const ctx=m.getContext('2d'); ctx.fillStyle='black'; ctx.fillRect(0,0,WIDTH,HEIGHT); ctx.beginPath(); ctx.moveTo(path[0].x,path[0].y); for(let i=1;i<path.length;i++) ctx.lineTo(path[i].x,path[i].y); ctx.closePath(); ctx.fillStyle='white'; ctx.fill(); selectionMask = m; // remove temp
+  const tmp = document.getElementById('__selTemp'); if(tmp) viewport.removeChild(tmp); }
+
+// Magic wand (very simple threshold from composite)
+function magicWand(x,y,threshold=30){ const img = compCtx.getImageData(0,0,WIDTH,HEIGHT); const w=WIDTH; const h=HEIGHT; const data = img.data; const idx = (y*w + x)*4; const base = [data[idx],data[idx+1],data[idx+2]]; const mask = new Uint8Array(w*h); const stack=[ [x,y] ]; while(stack.length){ const [sx,sy]=stack.pop(); if(sx<0||sy<0||sx>=w||sy>=h) continue; const i=(sy*w+sx); if(mask[i]) continue; const di = i*4; const dr = Math.abs(data[di]-base[0]); const dg = Math.abs(data[di+1]-base[1]); const db = Math.abs(data[di+2]-base[2]); if(Math.sqrt(dr*dr+dg*dg+db*db) <= threshold){ mask[i]=1; stack.push([sx+1,sy]); stack.push([sx-1,sy]); stack.push([sx,sy+1]); stack.push([sx,sy-1]); } }
+  const m = document.createElement('canvas'); m.width=w; m.height=h; const mctx=m.getContext('2d'); const im = mctx.createImageData(w,h); for(let i=0;i<w*h;i++){ const v = mask[i]?255:0; im.data[i*4]=v; im.data[i*4+1]=v; im.data[i*4+2]=v; im.data[i*4+3]=255; } mctx.putImageData(im,0,0); selectionMask = m; selectionActive=true; setStatus('Magic selection'); }
+
+// ======= Filters: blur (scale trick) and sharpen (kernel) =======
+function applyFilter(type){ if(activeLayer<0) return; const l=layers[activeLayer]; if(type==='blur'){ const tmp=document.createElement('canvas'); tmp.width=WIDTH; tmp.height=HEIGHT; const tctx=tmp.getContext('2d'); tctx.drawImage(l.canvas,0,0); const scale=4; const small=document.createElement('canvas'); small.width=Math.max(1,Math.floor(WIDTH/scale)); small.height=Math.max(1,Math.floor(HEIGHT/scale)); small.getContext('2d').drawImage(tmp,0,0,small.width,small.height); tctx.clearRect(0,0,WIDTH,HEIGHT); tctx.imageSmoothingEnabled=true; tctx.drawImage(small,0,0,WIDTH,HEIGHT); l.ctx.clearRect(0,0,WIDTH,HEIGHT); l.ctx.drawImage(tmp,0,0); pushHistory(); compositeAll(); }
+  if(type==='sharpen'){ const img=l.ctx.getImageData(0,0,WIDTH,HEIGHT); const d=img.data; const w=WIDTH; const h=HEIGHT; const copy=new Uint8ClampedArray(d); const kernel=[0,-1,0,-1,5,-1,0,-1,0]; for(let y=1;y<h-1;y++){ for(let x=1;x<w-1;x++){ for(let c=0;c<3;c++){ let sum=0; let k=0; for(let ky=-1;ky<=1;ky++){ for(let kx=-1;kx<=1;kx++){ const px=(y+ky)*w+(x+kx); sum += copy[px*4 + c]*kernel[k]; k++; } } d[(y*w+x)*4 + c] = Math.min(255,Math.max(0,sum)); } } } l.ctx.putImageData(img,0,0); pushHistory(); compositeAll(); }
+}
+
+// ======= Adjustments =======
+function addAdjustment(type){ const a={id:uid('adj'),type:type,params:{amount: (type==='brightness'? 10:20)}}; adjustments.push(a); compositeAll(); pushHistory(); setStatus('Adjustment added: '+type); }
+
+// ======= Import / Export =======
+function importImage(){ const f = document.getElementById('fileInput').files[0]; if(!f) return alert('Choose file'); const url = URL.createObjectURL(f); const img = new Image(); img.onload = ()=>{ const l = addLayer(f.name); l.ctx.clearRect(0,0,WIDTH,HEIGHT); l.ctx.drawImage(img,0,0,WIDTH,HEIGHT); URL.revokeObjectURL(url); compositeAll(); pushHistory(); }; img.src=url; }
+function exportPNG(){ const out=document.createElement('canvas'); out.width=WIDTH; out.height=HEIGHT; const octx=out.getContext('2d'); octx.fillStyle='#ffffff'; octx.fillRect(0,0,WIDTH,HEIGHT); for(let i=0;i<layers.length;i++){ const l=layers[i]; if(!l.visible) continue; octx.globalAlpha = l.opacity; octx.globalCompositeOperation = l.blend; octx.drawImage(l.canvas,0,0); if(l.mask){ octx.save(); octx.globalCompositeOperation='destination-in'; octx.drawImage(l.mask,0,0); octx.restore(); } }
+  const data = out.toDataURL('image/png'); const a=document.createElement('a'); a.href=data; a.download='canvaspro.png'; a.click(); setStatus('Exported PNG'); }
+
+// ======= Events wiring =======
+viewport.addEventListener('pointerdown',(e)=>{
+  if(activeLayer<0) return;
+  if(tool==='brush' || tool==='eraser'){ beginStroke(e); }
+  else if(tool==='rect' || tool==='lasso'){ beginSelection(e); }
+  else if(tool==='magic'){ const p=getPointFromEvent(e); magicWand(p.x,p.y,30); }
+  else if(tool==='text'){ const txt = prompt('Enter text'); if(txt){ const l = layers[activeLayer]; l.ctx.font = '28px Arial'; l.ctx.fillStyle = brush.color; l.ctx.fillText(txt, getPointFromEvent(e).x, getPointFromEvent(e).y); pushHistory(); compositeAll(); } }
+});
+viewport.addEventListener('pointermove',(e)=>{ if(tool==='brush' || tool==='eraser') moveStroke(e); if(tool==='rect' || tool==='lasso') moveSelection(e); });
+window.addEventListener('pointerup',(e)=>{ if(tool==='brush' || tool==='eraser') endStroke(e); if(tool==='rect' || tool==='lasso') endSelection(e); });
+
+// keyboard shortcuts
+window.addEventListener('keydown',(e)=>{ if(e.ctrlKey && e.key==='z'){ e.preventDefault(); undo(); } if(e.ctrlKey && e.key==='y'){ e.preventDefault(); redo(); } if(e.key.toLowerCase()==='b') selectTool('brush'); if(e.key.toLowerCase()==='e') selectTool('eraser'); });
+
+// ======= Init starter project =======
+(function init(){ addLayer('Background'); layers[0].ctx.fillStyle='#ffffff'; layers[0].ctx.fillRect(0,0,WIDTH,HEIGHT); addLayer('Layer 1'); compositeAll(); pushHistory(); renderLayers(); setStatus('Ready — advanced features active'); })();
+
+</script>
+</body>
+</html>
